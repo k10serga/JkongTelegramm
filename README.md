@@ -1,3 +1,18 @@
+![JkongTelegramm: контролер заряду домашньої батареї на ESP32-S3 з JK BMS, реле заряду, Telegram і вебсторінкою](docs/img/cover.png)
+
+## Українською
+
+Контролер заряду домашньої батареї на ESP32-S3. Читає JK BMS, вмикає зарядний пристрій за напругою з урахуванням нічного тарифу й відключень, повідомляє в Telegram про зникнення та появу світла.
+
+- **Форк:** автор оригінального проєкту [Ramzess-II](https://github.com/Ramzess-II/JkongTelegramm). Повна документація нижче, російською.
+- **Версія 2.0 у розробці:** інші моделі BMS та інверторів, віддалений доступ через веб. [Опис проєкту](https://github.com/k10serga/JkongTelegramm/blob/design/multi-device-remote/docs/superpowers/specs/2026-12-16-multi-device-remote-design.md).
+
+Інструменти SparSIT для такої системи: [прошивка ESP32 у браузері](https://www.sparsit.com.ua/tools/serial-terminal/esp32-flasher/) · [COM-термінал](https://www.sparsit.com.ua/tools/serial-terminal/) · [збірка nSmP](https://www.sparsit.com.ua/tools/battery-pack-calculator/) · [опір дроту](https://www.sparsit.com.ua/tools/wire-resistance-calculator/)
+
+**English.** ESP32-S3 home battery charge controller for JK BMS with Telegram alerts and a web page. Fork of Ramzess-II/JkongTelegramm.
+
+---
+
 <div align="center">
 
 # 🔋 JK BMS → Telegram
