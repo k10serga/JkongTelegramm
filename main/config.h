@@ -11,6 +11,8 @@
 #define DEF_WEB_PASSWORD         "jkbms1234"  // пароль веб-страницы и точки доступа (мин. 8 символов)
 
 #define DEF_CELLS                13
+#define DEF_PARALLEL             1           // параллельных групп (P)
+#define DEF_CELL_NOMINAL_mV      3700        // номинал ячейки: по нему считается энергия пакета
 #define DEF_CAPACITY_AH          0           // ёмкость, Ач. 0 = взять из настроек BMS
 #define DEF_MIN_SOC              10          // %, ниже этого энергию не считаем доступной (отсечка инвертора)
 

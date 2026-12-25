@@ -26,7 +26,6 @@ static const char *TAG = "control";
 #define CHG_ON_mV      set_pack_mv(CFG->cell_on_mv)
 #define FORCE_ON_mV    set_pack_mv(CFG->cell_force_on_mv)
 #define FORCE_OFF_mV   set_pack_mv(CFG->cell_force_off_mv)
-#define NOMINAL_V      (CFG->cells * 3.7f)
 
 static SemaphoreHandle_t s_mux;
 static app_status_t      s_pub;            // снимок для чтения из других задач
@@ -340,7 +339,7 @@ static void control_task(void *arg)
 
             st.capacity_ah = CFG->capacity_ah > 0 ? (float)CFG->capacity_ah : (float)st.bms.capacity_ah;
             const int soc_above = st.bms.soc > CFG->min_soc ? st.bms.soc - CFG->min_soc : 0;
-            st.avail_wh = soc_above / 100.0f * st.capacity_ah * NOMINAL_V;
+            st.avail_wh = soc_above / 100.0f * st.capacity_ah * settings_nominal_v(CFG);
             st.reserve_wh = energy_need_wh(hour, minute, CFG->reserve_h);
             st.runtime_h = energy_runtime_h(st.avail_wh, hour, minute, 72);
 

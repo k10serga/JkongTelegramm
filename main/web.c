@@ -99,6 +99,15 @@ static bool form_num(const char *body, const char *key, float *out)
     return true;
 }
 
+// Вольты -> мВ. Вне диапазона -> 0: такое значение не пройдёт settings_validate(),
+// а простое приведение к uint16_t превратило бы 68 В (напряжение пакета) в «допустимые» 2.464 В.
+static void form_cell_mv(const char *body, const char *key, uint16_t *out)
+{
+    float f;
+    if (!form_num(body, key, &f)) return;
+    *out = (f > 0 && f < 60) ? (uint16_t)lroundf(f * 1000) : 0;
+}
+
 static bool check_auth(httpd_req_t *req)
 {
     char hdr[160];
@@ -405,9 +414,14 @@ static esp_err_t h_index(httpd_req_t *req)
 
     httpd_resp_sendstr_chunk(req, "<fieldset><legend>Батарея</legend><div class=row>");
     sendf(req, "<div><label>Ячеек (S)</label><input id=cells name=cells inputmode=numeric value=%u></div>", c->cells);
+    sendf(req, "<div><label>Паралельних груп (P)</label><input name=par inputmode=numeric value=%u></div>", c->parallel);
+    input_cellv(req, "Номінал ячейки, В", "cnom", c->cell_nominal_mv);
+    httpd_resp_sendstr_chunk(req, "</div><div class=h><a href='https://www.sparsit.com.ua/tools/battery-pack-calculator/' "
+                                  "target=\"_blank\" rel=noopener>Розрахувати збірку nSmP</a></div><div class=row>");
     sendf(req, "<div><label>Ёмкость, Ач (0 = из BMS)</label><input name=cap inputmode=numeric value=%u></div>", c->capacity_ah);
     sendf(req, "<div><label>Мин. SOC, %%</label><input name=minsoc inputmode=numeric value=%u></div>", c->min_soc);
-    httpd_resp_sendstr_chunk(req, "</div><div class=h>Мин. SOC — ниже этого энергия не считается доступной (отсечка инвертора).</div></fieldset>");
+    httpd_resp_sendstr_chunk(req, "</div><div class=h>Ємність — всієї збірки, а не однієї паралельної групи: на P вона не множиться.</div>"
+                                  "<div class=h>Мин. SOC — ниже этого энергия не считается доступной (отсечка инвертора).</div></fieldset>");
 
     httpd_resp_sendstr_chunk(req, "<fieldset><legend>Пороги заряда, В на ячейку</legend><div class=row>");
     input_cellv(req, "Выключить заряд", "off", c->cell_off_mv);
@@ -516,13 +530,15 @@ static esp_err_t h_save(httpd_req_t *req)
     if (form_get(body, "chats", v, sizeof(v))) settings_parse_chats(v, n.chat_ids);
     if (form_get(body, "webpass", v, sizeof(v)) && v[0]) strlcpy(n.web_pass, v, sizeof(n.web_pass));
 
-    if (form_num(body, "cells", &f))  n.cells = (f >= 1 && f <= 32) ? (uint8_t)f : 0;
+    if (form_num(body, "cells", &f))  n.cells = (f >= 1 && f <= SET_MAX_CELLS) ? (uint8_t)f : 0;
+    if (form_num(body, "par", &f))    n.parallel = (f >= 1 && f <= SET_MAX_PARALLEL) ? (uint8_t)f : 0;
     if (form_num(body, "cap", &f))    n.capacity_ah = f < 0 ? 0 : (uint16_t)f;
     if (form_num(body, "minsoc", &f)) n.min_soc = f < 0 ? 0 : (uint8_t)f;
-    if (form_num(body, "off", &f))    n.cell_off_mv = (uint16_t)lroundf(f * 1000);
-    if (form_num(body, "on", &f))     n.cell_on_mv = (uint16_t)lroundf(f * 1000);
-    if (form_num(body, "fon", &f))    n.cell_force_on_mv = (uint16_t)lroundf(f * 1000);
-    if (form_num(body, "foff", &f))   n.cell_force_off_mv = (uint16_t)lroundf(f * 1000);
+    form_cell_mv(body, "cnom", &n.cell_nominal_mv);
+    form_cell_mv(body, "off", &n.cell_off_mv);
+    form_cell_mv(body, "on", &n.cell_on_mv);
+    form_cell_mv(body, "fon", &n.cell_force_on_mv);
+    form_cell_mv(body, "foff", &n.cell_force_off_mv);
     if (form_num(body, "ns", &f))     n.night_start = (uint8_t)f;
     if (form_num(body, "ne", &f))     n.night_end = (uint8_t)f;
     if (form_num(body, "rh", &f))     n.reserve_h = f < 0 ? 0 : (uint8_t)f;
