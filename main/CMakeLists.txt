@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "main.c" "settings.c" "jk_bms.c" "jk_proto.c" "energy.c" "control.c" "net.c" "telegram.c" "commands.c" "web.c" "ota.c"
+    SRCS "main.c" "settings.c" "jk_bms.c" "jk_proto.c" "batt.c" "energy.c" "control.c" "net.c" "telegram.c" "commands.c" "web.c" "ota.c"
          "diag.c"
     INCLUDE_DIRS "."
     PRIV_REQUIRES esp_driver_uart esp_driver_gpio esp_wifi esp_netif esp_event nvs_flash

@@ -142,3 +142,14 @@ bool jk_proto_parse(const uint8_t *f, size_t len, int8_t current_sign, jk_bms_da
     *out = d;
     return true;
 }
+
+const char *jk_bms_alarm_name(int bit)
+{
+    static const char *names[] = {
+        "низкая ёмкость", "перегрев MOS", "перенапряжение при заряде", "недонапряжение при разряде",
+        "перегрев батареи", "перегрузка по току заряда", "перегрузка по току разряда",
+        "разбаланс ячеек", "перегрев корпуса", "низкая температура батареи",
+        "перенапряжение ячейки", "недонапряжение ячейки", "защита 309_A", "защита 309_B",
+    };
+    return (bit >= 0 && bit < (int)(sizeof(names) / sizeof(names[0]))) ? names[bit] : "неизвестная тревога";
+}

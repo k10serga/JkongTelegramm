@@ -13,6 +13,7 @@
 #include "config.h"
 #include "settings.h"
 #include "control.h"
+#include "jk_bms.h"
 #include "net.h"
 #include "util.h"
 #include "ota.h"
@@ -273,14 +274,14 @@ static esp_err_t h_bms(httpd_req_t *req)
               s.bms_ever ? (long long)(s.now_s - s.bms_last_ok_s) : -1LL,
               s.relay_on, s.relay_pin, s.relay_test_left_s, s.relay_hold);
     if (s.bms_ever) {
-        const jk_bms_data_t *d = &s.bms;
+        const batt_data_t *d = &s.bms;
         strappend(b, size, ",\"v\":%.3f,\"i\":%.2f,\"soc\":%u,\"t\":[%d,%d,%d],\"cap\":%lu,\"cyc\":%u,"
-                           "\"proto\":%d,\"al\":%u,\"cmin\":%u,\"cmax\":%u,\"d\":%u,\"c\":[",
-                  d->voltage_mv / 1000.0, d->current_ma / 1000.0, d->soc, d->temp_mos, d->temp_t1, d->temp_t2,
-                  (unsigned long)d->capacity_ah, d->cycles, d->has_protocol ? d->protocol : -1, d->alarms,
+                           "\"proto\":%d,\"al\":%lu,\"cmin\":%u,\"cmax\":%u,\"d\":%u,\"c\":[",
+                  d->voltage_mv / 1000.0, d->current_ma / 1000.0, d->soc, d->temp_c[0], d->temp_c[1], d->temp_c[2],
+                  (unsigned long)d->capacity_ah, d->cycles, s.bms_proto, (unsigned long)d->alarms,
                   d->cell_min_num, d->cell_max_num,
                   d->cell_count ? d->cell_max_mv - d->cell_min_mv : 0);
-        for (int i = 0; i < d->cell_count && i < JK_MAX_CELLS; i++)
+        for (int i = 0; i < d->cell_count && i < BATT_MAX_CELLS; i++)
             strappend(b, size, "%s%u", i ? "," : "", d->cell_mv[i]);
         strappend(b, size, "]");
     }

@@ -50,7 +50,7 @@ static void cmd_status(char *o, size_t n)
         strappend(o, n, "⚠️ BMS не отвечает %s, ниже последние данные\n", d1);
     }
 
-    const jk_bms_data_t *b = &s.bms;
+    const batt_data_t *b = &s.bms;
     strappend(o, n, "🔋 %.2f В · %u%% · %+.1f А", b->voltage_mv / 1000.0f, b->soc, b->current_ma / 1000.0f);
     if (s.load_w > 1) strappend(o, n, " · %.0f Вт", s.load_w);
     strappend(o, n, "\n");
@@ -58,7 +58,7 @@ static void cmd_status(char *o, size_t n)
         strappend(o, n, "📊 Ячейки %.3f…%.3f В (Δ %u мВ)\n",
                   b->cell_min_mv / 1000.0f, b->cell_max_mv / 1000.0f, b->cell_max_mv - b->cell_min_mv);
     }
-    strappend(o, n, "🌡 MOS %d° · T1 %d° · T2 %d°\n", b->temp_mos, b->temp_t1, b->temp_t2);
+    strappend(o, n, "🌡 MOS %d° · T1 %d° · T2 %d°\n", b->temp_c[0], b->temp_c[1], b->temp_c[2]);
 
     strappend(o, n, "🔁 Заряд: %s", s.relay_on ? "ВКЛ" : "выкл");
     if (s.relay_on) strappend(o, n, " (%s)", control_reason_str(s.reason));
@@ -89,18 +89,18 @@ static void cmd_status(char *o, size_t n)
         strappend(o, n, "📉 За это отключение: %.2f кВт·ч\n", s.outage_wh / 1000.0f);
     }
 
-    const uint16_t loud = b->alarms & ~ALARM_SILENT_MASK, quiet = b->alarms & ALARM_SILENT_MASK;
+    const uint32_t loud = b->alarms & ~ALARM_SILENT_MASK, quiet = b->alarms & ALARM_SILENT_MASK;
     if (loud) {
         strappend(o, n, "🚨 Тревоги:");
-        for (int i = 0; i < 16; i++) {
-            if (loud & (1u << i)) strappend(o, n, " %s;", jk_bms_alarm_name(i));
+        for (int i = 0; i < 32; i++) {
+            if (loud & (1u << i)) strappend(o, n, " %s;", batt_alarm_name(i));
         }
         strappend(o, n, "\n");
     }
     if (quiet) {
         strappend(o, n, "ℹ️ BMS:");
-        for (int i = 0; i < 16; i++) {
-            if (quiet & (1u << i)) strappend(o, n, " %s;", jk_bms_alarm_name(i));
+        for (int i = 0; i < 32; i++) {
+            if (quiet & (1u << i)) strappend(o, n, " %s;", batt_alarm_name(i));
         }
         strappend(o, n, " (BMS сама отсекает заряд по ячейке)\n");
     }
@@ -134,16 +134,14 @@ static void cmd_cells(char *o, size_t n)
 {
     app_status_t s;
     control_get_status(&s);
-    const jk_bms_data_t *b = &s.bms;
+    const batt_data_t *b = &s.bms;
     if (!s.bms_ever || !b->cell_count) {
         strappend(o, n, "Нет данных о ячейках");
         return;
     }
-    strappend(o, n, "📊 Ячейки (Δ %u мВ):\n", b->cell_max_mv - b->cell_min_mv);
-    for (int i = 0; i < b->cell_count; i++) {
-        const char *mark = (i + 1 == b->cell_max_num) ? " ⬆" : (i + 1 == b->cell_min_num) ? " ⬇" : "";
-        strappend(o, n, "%2d: %.3f В%s\n", i + 1, b->cell_mv[i] / 1000.0f, mark);
-    }
+    strappend(o, n, "📊 Ячейки, В (Δ %u мВ):\n", b->cell_max_mv - b->cell_min_mv);
+    const size_t len = strlen(o);
+    batt_cells_text(b, o + len, n - len);
 }
 
 static void cmd_profile(char *o, size_t n)

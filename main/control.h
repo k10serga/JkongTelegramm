@@ -6,14 +6,15 @@
  */
 #include <stdint.h>
 #include <stdbool.h>
-#include "jk_bms.h"
+#include "batt.h"
 
 typedef enum { GRID_UNKNOWN, GRID_ON, GRID_OFF } grid_state_t;
 typedef enum { CHG_NONE, CHG_NIGHT, CHG_RESERVE, CHG_FORCE, CHG_MANUAL, CHG_HOLD } chg_reason_t;
 typedef enum { MODE_AUTO, MODE_MANUAL_ON, MODE_MANUAL_OFF } chg_mode_t;
 
 typedef struct {
-    jk_bms_data_t bms;
+    batt_data_t   bms;
+    int16_t       bms_proto;        // версия протокола JK (поле 0xC0), -1 — BMS её не прислала
     bool          bms_ever;         // BMS хоть раз ответила
     bool          bms_ok;           // данные свежие
     int64_t       bms_last_ok_s;

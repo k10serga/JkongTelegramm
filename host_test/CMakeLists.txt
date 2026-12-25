@@ -8,6 +8,7 @@ file(GLOB TEST_SRCS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/test_*.c)
 # Чистые модули прошивки
 set(PURE_SRCS
     ../main/jk_proto.c
+    ../main/batt.c
 )
 
 add_executable(tests unity/unity.c ${TEST_SRCS} ${PURE_SRCS})

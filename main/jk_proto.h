@@ -32,3 +32,5 @@ bool        jk_proto_parse(const uint8_t *frame, size_t len, int8_t current_sign
 const char *jk_proto_last_error(void);
 // 16-битная сумма байт (CRC кадра)
 uint16_t    jk_proto_sum(const uint8_t *p, size_t n);
+// Название тревоги по номеру бита поля 0x8B
+const char *jk_bms_alarm_name(int bit);

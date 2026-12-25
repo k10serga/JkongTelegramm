@@ -34,4 +34,3 @@ esp_err_t   jk_bms_init(void);
 void        jk_bms_get_diag(jk_bms_diag_t *out);
 esp_err_t   jk_bms_poll(jk_bms_data_t *out);
 bool        jk_bms_parse(const uint8_t *frame, size_t len, jk_bms_data_t *out);
-const char *jk_bms_alarm_name(int bit);
