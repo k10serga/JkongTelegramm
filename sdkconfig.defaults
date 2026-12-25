@@ -1,8 +1,8 @@
 CONFIG_IDF_TARGET="esp32s3"
 
-# ESP32-S3 Pico: 16 МБ флеш, берём 4 МБ с запасом.
-# Два слота прошивки по 1.875 МБ для обновления по воздуху (partitions.csv).
-CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+# ESP32-S3 Pico: 16 МБ флеш, используется весь.
+# Два слота прошивки по 3 МБ для обновления по воздуху и раздел storage (partitions.csv).
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 

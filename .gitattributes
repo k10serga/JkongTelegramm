@@ -1,0 +1,2 @@
+# Скрипты оболочки должны работать и после checkout в Windows
+*.sh text eol=lf
