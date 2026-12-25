@@ -44,7 +44,7 @@
 #define SETUP_BUTTON_HOLD_S      3
 
 // ============================ Wi-Fi / веб ===========================
-#define SETUP_AP_SSID            "JK-BMS-Setup"
+#define SETUP_AP_PREFIX          "SPS-Setup-"   // + 4 последних символа ID платы (device_id.h)
 #define SETUP_AP_AFTER_S         180         // нет Wi-Fi столько секунд -> поднять точку доступа
 #define SETUP_AP_FORCED_MIN      30          // точка по кнопке живёт столько минут
 

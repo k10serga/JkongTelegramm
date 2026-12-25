@@ -15,6 +15,7 @@
 #include "util.h"
 #include "settings.h"
 #include "ota.h"
+#include "device_id.h"
 #include "diag.h"
 #include "nvs.h"
 
@@ -368,11 +369,11 @@ static void control_task(void *arg)
                           diag_reset_reason_str(), bt[0] ? "\n" : "", bt);
             }
             if (st.bms_ok) {
-                tg_notify("✅ Устройство запущено (v%s).\n%s\n🔋 %.2f В · %u%%", ota_version(),
+                tg_notify("✅ Устройство запущено (v%s).\nID плати: %s\n%s\n🔋 %.2f В · %u%%", ota_version(), device_id(),
                           st.grid == GRID_OFF ? "⚡ Сети нет, работаем от батареи" : "🔌 Сеть есть",
                           st.bms.voltage_mv / 1000.0f, st.bms.soc);
             } else {
-                tg_notify("✅ Устройство запущено (v%s, BMS пока не отвечает)", ota_version());
+                tg_notify("✅ Устройство запущено (v%s, BMS пока не отвечает)\nID плати: %s", ota_version(), device_id());
             }
             boot_sent = true;
         }

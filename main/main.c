@@ -11,6 +11,7 @@
 #include "web.h"
 #include "ota.h"
 #include "diag.h"
+#include "device_id.h"
 
 void app_main(void)
 {
@@ -27,6 +28,7 @@ void app_main(void)
 
     settings_init();    // настройки из NVS (или по умолчанию)
     energy_init();      // профиль потребления
+    device_id_init();   // ID платы и имя точки доступа — до control_start и net_start
     tg_init();          // очередь сообщений нужна до запуска управления
     ota_init();         // состояние прошивки после обновления / отката
     control_start();    // реле в OFF, опрос BMS

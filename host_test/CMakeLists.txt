@@ -10,6 +10,7 @@ set(PURE_SRCS
     ../main/jk_proto.c
     ../main/batt.c
     ../main/settings_logic.c
+    ../main/device_id.c
 )
 
 # settings.c зависит от NVS: собирается с заглушками из stubs/, сама NVS — в test_settings_nvs.c

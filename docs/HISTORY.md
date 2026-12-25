@@ -40,7 +40,7 @@
 | `energy.c` | 24 почасовых EMA-корзины потребления. Обучаются только во время отключений и сохраняются в NVS |
 | `telegram.c` | Long polling `getUpdates`, очередь отправки, несколько chat_id, фильтр `/cmd@botname` |
 | `commands.c` | /status /cells /profile /charge_on /charge_off /auto /settings /profile_reset /help |
-| `net.c` | Wi-Fi STA, точка доступа `JK-BMS-Setup` (нет связи 3 мин или BOOT 3 с), SNTP, часовой пояс Киева |
+| `net.c` | Wi-Fi STA, точка доступа `SPS-Setup-XXXX` (нет связи 3 мин или BOOT 3 с), SNTP, часовой пояс Киева |
 | `web.c` | Страница настроек с Basic-авторизацией; сохранение в NVS и перезагрузка |
 | `settings.c` | Настройки в NVS с валидацией |
 

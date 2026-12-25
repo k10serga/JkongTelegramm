@@ -19,6 +19,7 @@
 #include "ota.h"
 #include "telegram.h"
 #include "diag.h"
+#include "device_id.h"
 
 static const char *TAG = "web";
 
@@ -375,7 +376,8 @@ static esp_err_t h_index(httpd_req_t *req)
     net_get_ip(ip, sizeof(ip));
 
     page_head(req, "JK BMS");
-    sendf(req, "<h1>🔋 %s</h1><div class=st>", esc(c->device_name, tmp, sizeof(tmp)));
+    sendf(req, "<h1>🔋 %s</h1>", esc(c->device_name, tmp, sizeof(tmp)));
+    sendf(req, "<div class=h>ID плати: %s</div><div class=st>", device_id());
     if (s.bms_ok) {
         sendf(req, "%.2f В · %u%% · %+.1f А<br>", s.bms.voltage_mv / 1000.0f, s.bms.soc, s.bms.current_ma / 1000.0f);
         if (s.bms.cell_count)

@@ -9,6 +9,7 @@
 #include "settings.h"
 #include "net.h"
 #include "ota.h"
+#include "device_id.h"
 
 static void cmd_help(char *o, size_t n)
 {
@@ -113,6 +114,8 @@ static void cmd_settings(char *o, size_t n)
     char ip[20];
     net_get_ip(ip, sizeof(ip));
     strappend(o, n, "⚙️ Настройки\n");
+    strappend(o, n, "ID плати: %s\n", device_id());
+    strappend(o, n, "Збірка: %uS%uP, номінал %.3f В\n", c->cells, c->parallel, c->cell_nominal_mv / 1000.0f);
     strappend(o, n, "Батарея: %uS, ёмкость %s", c->cells, c->capacity_ah ? "" : "из BMS");
     if (c->capacity_ah) strappend(o, n, "%u Ач", c->capacity_ah);
     strappend(o, n, ", мин. SOC %u%%\n", c->min_soc);

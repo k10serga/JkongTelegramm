@@ -1,10 +1,10 @@
 idf_component_register(
     SRCS "main.c" "settings.c" "settings_logic.c" "jk_bms.c" "jk_proto.c" "batt.c" "energy.c" "control.c" "net.c" "telegram.c" "commands.c" "web.c" "ota.c"
-         "diag.c"
+         "diag.c" "device_id.c"
     INCLUDE_DIRS "."
     PRIV_REQUIRES esp_driver_uart esp_driver_gpio esp_wifi esp_netif esp_event nvs_flash
                   esp_http_client esp_http_server mbedtls json esp_timer
-                  app_update esp_app_format bootloader_support hal soc
+                  app_update esp_app_format bootloader_support hal soc esp_hw_support
 )
 
 # Дамп паники пишется в UART0 через uart_hal_write_txfifo — перехватываем, чтобы сохранить в RTC-память (diag.c)
