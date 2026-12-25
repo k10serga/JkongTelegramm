@@ -9,11 +9,13 @@
 #include "esp_timer.h"
 #include "esp_task_wdt.h"
 #include "config.h"
+#include "jk_bms.h"
 #include "energy.h"
 #include "telegram.h"
 #include "util.h"
 #include "settings.h"
 #include "ota.h"
+#include "device_id.h"
 #include "diag.h"
 #include "nvs.h"
 
@@ -25,7 +27,6 @@ static const char *TAG = "control";
 #define CHG_ON_mV      set_pack_mv(CFG->cell_on_mv)
 #define FORCE_ON_mV    set_pack_mv(CFG->cell_force_on_mv)
 #define FORCE_OFF_mV   set_pack_mv(CFG->cell_force_off_mv)
-#define NOMINAL_V      (CFG->cells * 3.7f)
 
 static SemaphoreHandle_t s_mux;
 static app_status_t      s_pub;            // снимок для чтения из других задач
@@ -156,38 +157,38 @@ static bool is_night(int h)
 //  - биты из ALARM_SILENT_MASK в Telegram не отправляются вовсе (видны в /status);
 //  - одна и та же тревога — не чаще раза в ALARM_REPEAT_S;
 //  - «снята» — только если тревога пропала на ALARM_CLEAR_S и о её появлении сообщали.
-static void alarms_tick(uint16_t alarms, int64_t now)
+static void alarms_tick(uint32_t alarms, int64_t now)
 {
-    static uint16_t active;              // тревоги с учётом задержки снятия
-    static uint16_t reported;            // о появлении сообщили в текущем эпизоде
-    static int64_t  last_sent[16];
-    static int64_t  gone_since[16];
+    static uint32_t active;              // тревоги с учётом задержки снятия
+    static uint32_t reported;            // о появлении сообщили в текущем эпизоде
+    static int64_t  last_sent[32];
+    static int64_t  gone_since[32];
     static bool     init;
     if (!init) {
-        for (int b = 0; b < 16; b++) last_sent[b] = INT64_MIN / 2;
+        for (int b = 0; b < 32; b++) last_sent[b] = INT64_MIN / 2;
         init = true;
     }
 
     char added[256] = "", cleared[256] = "";
-    for (int b = 0; b < 16; b++) {
-        const uint16_t bit = 1u << b;
+    for (int b = 0; b < 32; b++) {
+        const uint32_t bit = 1u << b;
         if (alarms & bit) {
             gone_since[b] = 0;
             if (active & bit) continue;
             active |= bit;
             if ((ALARM_SILENT_MASK & bit) || now - last_sent[b] < ALARM_REPEAT_S) continue;
-            ESP_LOGW(TAG, "тревога BMS: %s", jk_bms_alarm_name(b));
+            ESP_LOGW(TAG, "тревога BMS: %s", batt_alarm_name(b));
             last_sent[b] = now;
             reported |= bit;
-            strappend(added, sizeof(added), "\n• %s", jk_bms_alarm_name(b));
+            strappend(added, sizeof(added), "\n• %s", batt_alarm_name(b));
         } else if (active & bit) {
             if (!gone_since[b]) gone_since[b] = now;
             if (now - gone_since[b] < ALARM_CLEAR_S) continue;
             active &= ~bit;
             if (reported & bit) {
-                ESP_LOGI(TAG, "тревога BMS снята: %s", jk_bms_alarm_name(b));
+                ESP_LOGI(TAG, "тревога BMS снята: %s", batt_alarm_name(b));
                 reported &= ~bit;
-                strappend(cleared, sizeof(cleared), "\n• %s", jk_bms_alarm_name(b));
+                strappend(cleared, sizeof(cleared), "\n• %s", batt_alarm_name(b));
             }
         }
     }
@@ -264,7 +265,8 @@ static void control_task(void *arg)
         // ---------- BMS ----------
         jk_bms_data_t d;
         if (jk_bms_poll(&d) == ESP_OK) {
-            st.bms = d;
+            batt_from_jk(&d, &st.bms);
+            st.bms_proto = d.has_protocol ? d.protocol : -1;
             st.bms_last_ok_s = now;
             st.bms_ever = true;
         }
@@ -338,7 +340,7 @@ static void control_task(void *arg)
 
             st.capacity_ah = CFG->capacity_ah > 0 ? (float)CFG->capacity_ah : (float)st.bms.capacity_ah;
             const int soc_above = st.bms.soc > CFG->min_soc ? st.bms.soc - CFG->min_soc : 0;
-            st.avail_wh = soc_above / 100.0f * st.capacity_ah * NOMINAL_V;
+            st.avail_wh = soc_above / 100.0f * st.capacity_ah * settings_nominal_v(CFG);
             st.reserve_wh = energy_need_wh(hour, minute, CFG->reserve_h);
             st.runtime_h = energy_runtime_h(st.avail_wh, hour, minute, 72);
 
@@ -367,11 +369,11 @@ static void control_task(void *arg)
                           diag_reset_reason_str(), bt[0] ? "\n" : "", bt);
             }
             if (st.bms_ok) {
-                tg_notify("✅ Устройство запущено (v%s).\n%s\n🔋 %.2f В · %u%%", ota_version(),
+                tg_notify("✅ Устройство запущено (v%s).\nID плати: %s\n%s\n🔋 %.2f В · %u%%", ota_version(), device_id(),
                           st.grid == GRID_OFF ? "⚡ Сети нет, работаем от батареи" : "🔌 Сеть есть",
                           st.bms.voltage_mv / 1000.0f, st.bms.soc);
             } else {
-                tg_notify("✅ Устройство запущено (v%s, BMS пока не отвечает)", ota_version());
+                tg_notify("✅ Устройство запущено (v%s, BMS пока не отвечает)\nID плати: %s", ota_version(), device_id());
             }
             boot_sent = true;
         }

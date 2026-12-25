@@ -3,7 +3,7 @@
 cmake_minimum_required(VERSION 3.16)
 
 # Версия прошивки: видна в /settings и на веб-странице. Увеличивайте при каждом обновлении.
-set(PROJECT_VER "1.4.2")
+set(PROJECT_VER "2.0.0-dev1")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(JkongTelegramm)

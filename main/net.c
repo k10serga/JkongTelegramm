@@ -12,6 +12,7 @@
 #include "esp_log.h"
 #include "config.h"
 #include "settings.h"
+#include "device_id.h"
 
 static const char *TAG = "net";
 static EventGroupHandle_t s_ev;
@@ -49,14 +50,14 @@ static void ap_set(bool on)
     if (on == s_ap_on) return;
     if (on) {
         wifi_config_t ap = {0};
-        strlcpy((char *)ap.ap.ssid, SETUP_AP_SSID, sizeof(ap.ap.ssid));
-        ap.ap.ssid_len = strlen(SETUP_AP_SSID);
+        strlcpy((char *)ap.ap.ssid, device_ap_ssid(), sizeof(ap.ap.ssid));
+        ap.ap.ssid_len = strlen(device_ap_ssid());
         strlcpy((char *)ap.ap.password, settings()->web_pass, sizeof(ap.ap.password));
         ap.ap.authmode = WIFI_AUTH_WPA2_PSK;
         ap.ap.max_connection = 2;
         esp_wifi_set_mode(WIFI_MODE_APSTA);
         esp_wifi_set_config(WIFI_IF_AP, &ap);
-        ESP_LOGW(TAG, "точка доступа \"%s\" включена: http://192.168.4.1", SETUP_AP_SSID);
+        ESP_LOGW(TAG, "точка доступа \"%s\" включена: http://192.168.4.1", device_ap_ssid());
     } else {
         esp_wifi_set_mode(WIFI_MODE_STA);
         ESP_LOGI(TAG, "точка доступа выключена");
