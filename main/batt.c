@@ -72,3 +72,13 @@ size_t batt_cells_text(const batt_data_t *b, char *out, size_t cap)
     }
     return len;
 }
+
+bool batt_cells_mismatch(uint8_t bms_cells, uint8_t set_cells)
+{
+    return bms_cells > 0 && bms_cells < JK_MAX_CELLS && bms_cells != set_cells;
+}
+
+bool batt_cells_truncated(uint8_t bms_cells, uint8_t set_cells)
+{
+    return bms_cells == JK_MAX_CELLS && set_cells > JK_MAX_CELLS;
+}

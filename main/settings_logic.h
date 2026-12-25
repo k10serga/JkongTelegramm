@@ -71,9 +71,18 @@ typedef enum {
     SET_LOAD_DEFAULTS,   // блок не распознан, значения по умолчанию
 } set_load_t;
 
-// Разобрать блок из NVS. Строки в out всегда завершены нулём; значения не проверяются — см. settings_validate().
+// Обычен ли порог «выключить» для номинала ячейки, который задал сам пользователь
+typedef enum {
+    SET_OFF_USUAL,
+    SET_OFF_LOW,         // ниже номинала: заряд может вообще не включиться
+    SET_OFF_HIGH,        // выше 1.17 × номинал: похоже на опечатку, возможен перезаряд
+} set_off_check_t;
+
+// Разобрать блок из NVS. Строки в out всегда завершены нулём, негодные токи определения сети исправлены;
+// остальные значения не проверяются — см. settings_validate().
 set_load_t  settings_from_blob(const void *blob, size_t size, settings_t *out);
 void        settings_defaults(settings_t *s, bool keep_network);
 const char *settings_validate(const settings_t *s);                // NULL = ок, иначе текст ошибки
+set_off_check_t settings_check_off(const settings_t *s);           // не запрет: необычный порог нужно подтвердить
 int         settings_parse_chats(const char *str, int64_t *out);   // "1,2,-100" -> кол-во
 float       settings_nominal_v(const settings_t *s);               // номинальное напряжение пакета, В

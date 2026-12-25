@@ -1,4 +1,5 @@
 #include "unity.h"
+#include <math.h>
 #include <stddef.h>
 #include <string.h>
 #include "config.h"
@@ -299,6 +300,89 @@ static void test_threshold_order_unchanged(void)
     set_thresholds(4050, 3900, 3700, 3699); TEST_ASSERT_NULL(settings_validate(&s));
 }
 
+static set_off_check_t check_off(uint16_t nominal, uint16_t off)
+{
+    s.cell_nominal_mv = nominal;
+    s.cell_off_mv = off;
+    return settings_check_off(&s);
+}
+
+static void test_off_check_usual_setups(void)
+{
+    defaults();
+    TEST_ASSERT_EQUAL(SET_OFF_USUAL, settings_check_off(&s));          // 13S 4.05 / 3.7
+    TEST_ASSERT_EQUAL(SET_OFF_USUAL, check_off(3200, 3550));
+}
+
+static void test_off_check_typos(void)
+{
+    defaults();
+    TEST_ASSERT_EQUAL(SET_OFF_HIGH, check_off(3700, 4500));
+    TEST_ASSERT_EQUAL(SET_OFF_LOW, check_off(3700, 1100));
+}
+
+// Сами границы — номинал и 1.17 × номинал — обычные
+static void test_off_check_boundaries(void)
+{
+    defaults();
+    TEST_ASSERT_EQUAL(SET_OFF_LOW, check_off(3700, 3699));
+    TEST_ASSERT_EQUAL(SET_OFF_USUAL, check_off(3700, 3700));
+    TEST_ASSERT_EQUAL(SET_OFF_USUAL, check_off(3700, 4329));           // ровно 1.17
+    TEST_ASSERT_EQUAL(SET_OFF_HIGH, check_off(3700, 4330));
+    TEST_ASSERT_EQUAL(SET_OFF_USUAL, check_off(3201, 3745));           // 1.17 × 3201 = 3745.17
+    TEST_ASSERT_EQUAL(SET_OFF_HIGH, check_off(3201, 3746));
+    TEST_ASSERT_EQUAL(SET_OFF_USUAL, check_off(4500, 4500));
+    TEST_ASSERT_EQUAL(SET_OFF_HIGH, check_off(1000, 4500));
+}
+
+static void test_grid_currents_validated(void)
+{
+    static const char *lost_err = "Ток «сеть пропала»: 0…100 А";
+    static const char *back_err = "Ток «сеть вернулась»: от 0 А";
+    defaults();
+    s.grid_back_a = 0;         TEST_ASSERT_NULL(settings_validate(&s));
+    s.grid_back_a = -0.0f;     TEST_ASSERT_NULL(settings_validate(&s));   // форма печатает %.1f
+    s.grid_back_a = -0.1f;     TEST_ASSERT_EQUAL_STRING(back_err, settings_validate(&s));
+    s.grid_back_a = NAN;       TEST_ASSERT_EQUAL_STRING(back_err, settings_validate(&s));
+    s.grid_back_a = -INFINITY; TEST_ASSERT_EQUAL_STRING(back_err, settings_validate(&s));
+    s.grid_back_a = INFINITY;  TEST_ASSERT_EQUAL_STRING(back_err, settings_validate(&s));
+    defaults();
+    s.grid_lost_a = NAN;       TEST_ASSERT_EQUAL_STRING(lost_err, settings_validate(&s));
+    s.grid_lost_a = INFINITY;  TEST_ASSERT_EQUAL_STRING(lost_err, settings_validate(&s));
+    s.grid_lost_a = 100;       TEST_ASSERT_NULL(settings_validate(&s));
+}
+
+static void assert_grid_loaded(float lost, float back, float want_lost, float want_back)
+{
+    settings_v1_t v1 = sample_v1();
+    v1.grid_lost_a = lost;
+    v1.grid_back_a = back;
+    TEST_ASSERT_EQUAL(SET_LOAD_MIGRATED, settings_from_blob(&v1, sizeof(v1), &s));
+    TEST_ASSERT_TRUE(s.grid_lost_a == want_lost);
+    TEST_ASSERT_TRUE(s.grid_back_a == want_back);
+    TEST_ASSERT_NULL(settings_validate(&s));
+    TEST_ASSERT_EQUAL(14, s.cells);
+
+    settings_t v2 = sample_v2();
+    v2.grid_lost_a = lost;
+    v2.grid_back_a = back;
+    TEST_ASSERT_EQUAL(SET_LOAD_OK, settings_from_blob(&v2, sizeof(v2), &s));
+    TEST_ASSERT_TRUE(s.grid_lost_a == want_lost);
+    TEST_ASSERT_TRUE(s.grid_back_a == want_back);
+    TEST_ASSERT_NULL(settings_validate(&s));
+    TEST_ASSERT_EQUAL(50, s.cells);
+}
+
+// 1.4.2 принимала такие токи. Из-за них нельзя терять S и пороги: сброс дал бы 13S на чужой сборке.
+static void test_old_grid_currents_repaired_on_load(void)
+{
+    assert_grid_loaded(2.5f, 0, 2.5f, 0);
+    assert_grid_loaded(2.5f, -1, 2.5f, 0);
+    assert_grid_loaded(0.3f, NAN, 0.3f, 0);
+    assert_grid_loaded(2.5f, -INFINITY, 2.5f, 0);
+    assert_grid_loaded(NAN, 0.7f, DEF_GRID_LOST_A, DEF_GRID_BACK_A);
+}
+
 static void test_nominal_v(void)
 {
     defaults();
@@ -336,6 +420,11 @@ void run_settings_tests(void)
     RUN_TEST(test_nominal_range);
     RUN_TEST(test_threshold_limits);
     RUN_TEST(test_threshold_order_unchanged);
+    RUN_TEST(test_off_check_usual_setups);
+    RUN_TEST(test_off_check_typos);
+    RUN_TEST(test_off_check_boundaries);
+    RUN_TEST(test_grid_currents_validated);
+    RUN_TEST(test_old_grid_currents_repaired_on_load);
     RUN_TEST(test_nominal_v);
     RUN_TEST(test_parse_chats);
 }

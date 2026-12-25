@@ -9,6 +9,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_system.h"
+#include "esp_random.h"
 #include "mbedtls/base64.h"
 #include "config.h"
 #include "settings.h"
@@ -24,6 +25,27 @@
 static const char *TAG = "web";
 
 #define FORM_MAX 2048
+
+// Введённые, но не сохранённые настройки: порог «выключить» необычен и ждёт подтверждения.
+// Живут только в RAM, на странице — лишь номер: пароли и токен в HTML не попадают.
+// Подтверждение относится к номеру, поэтому на другое сохранение не переносится.
+// Доступ только из задачи веб-сервера.
+static settings_t s_draft;
+static uint32_t   s_draft_id;       // 0 — черновика нет
+
+static void draft_store(const settings_t *s)
+{
+    uint32_t id;
+    do id = esp_random(); while (id == 0 || id == s_draft_id);
+    s_draft = *s;
+    s_draft_id = id;
+}
+
+static const settings_t *draft_find(const char *id)
+{
+    const uint32_t v = strtoul(id, NULL, 10);
+    return v && v == s_draft_id ? &s_draft : NULL;
+}
 
 // ------------------------------------------------------------------ helpers
 
@@ -239,6 +261,9 @@ static void bms_diag_block(httpd_req_t *req)
         "h+='<br>Температуры: MOS '+j.t[0]+' °C, T1 '+j.t[1]+' °C, T2 '+j.t[2]+' °C';"
         "h+='<br>Ёмкость в BMS: '+(j.cap?j.cap+' Ач':'нет')+' · циклов: '+j.cyc+' · протокол: '+(j.proto<0?'?':j.proto)+"
         "(j.al?' · <b style=\"color:#cf222e\">тревоги: 0x'+j.al.toString(16)+'</b>':'');"
+        "if(j.cm)h+='<br><b style=\"color:#cf222e\">⚠️ BMS видит ячеек: '+j.c.length+', а в настройках S = '+j.sc+"
+        "'.</b> Проверьте число ячеек: на него умножаются пороги заряда.';"
+        "if(j.ct)h+='<br>Показаны '+j.c.length+' из '+j.sc+' ячеек, Δ и цвета — только по ним.';"
         "if(j.c.length){h+='<br>Ячеек: '+j.c.length+' · Δ '+j.d+' мВ<div style=\"display:grid;grid-template-columns:"
         "repeat(auto-fill,minmax(88px,1fr));gap:4px;margin-top:4px\">';"
         "j.c.forEach(function(v,k){var c=(k+1==j.cmax)?'#cf222e':(k+1==j.cmin)?'#1f6feb':'';"
@@ -293,7 +318,9 @@ static esp_err_t h_bms(httpd_req_t *req)
                   d->cell_count ? d->cell_max_mv - d->cell_min_mv : 0);
         for (int i = 0; i < d->cell_count && i < BATT_MAX_CELLS; i++)
             strappend(b, size, "%s%u", i ? "," : "", d->cell_mv[i]);
-        strappend(b, size, "]");
+        strappend(b, size, "],\"sc\":%u,\"cm\":%d,\"ct\":%d", settings()->cells,
+                  s.bms_ok && batt_cells_mismatch(d->cell_count, settings()->cells),
+                  batt_cells_truncated(d->cell_count, settings()->cells));
     }
     strappend(b, size, ",\"up\":%lld,\"rr\":%d}", (long long)(esp_timer_get_time() / 1000000), (int)diag_reset_reason());
 
@@ -374,6 +401,11 @@ static esp_err_t h_index(httpd_req_t *req)
     control_get_status(&s);
     char ip[20], tmp[64];
     net_get_ip(ip, sizeof(ip));
+    // /?draft=N — вернуться к введённым значениям со страницы подтверждения
+    char query[40], num[16];
+    const bool want_draft = httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+                            form_get(query, "draft", num, sizeof(num));
+    const settings_t *draft = want_draft ? draft_find(num) : NULL;
 
     page_head(req, "JK BMS");
     sendf(req, "<h1>🔋 %s</h1>", esc(c->device_name, tmp, sizeof(tmp)));
@@ -398,6 +430,15 @@ static esp_err_t h_index(httpd_req_t *req)
     bms_diag_block(req);
 
     httpd_resp_sendstr_chunk(req, "<form method=post action=/save>");
+    if (draft) {
+        c = draft;
+        sendf(req, "<input type=hidden name=draft value=%lu><div class=st><b>⚠️ Ниже введённые значения, они ещё не "
+                   "сохранены.</b><br>Пароли и токен, если вы их вводили, тоже запомнены: эти поля можно оставить "
+                   "пустыми.</div>", (unsigned long)s_draft_id);
+    } else if (want_draft) {
+        httpd_resp_sendstr_chunk(req, "<div class=st><b>⚠️ Введённые значения не сохранились.</b> "
+                                      "Ниже действующие настройки.</div>");
+    }
 
     httpd_resp_sendstr_chunk(req, "<fieldset><legend>Связь</legend>");
     input_text(req, "Название (в начале каждого сообщения)", "name", c->device_name, "text", NULL);
@@ -451,8 +492,20 @@ static esp_err_t h_index(httpd_req_t *req)
           c->current_sign < 0 ? " checked" : "");
 
     httpd_resp_sendstr_chunk(req, "<button>Сохранить и перезагрузить</button></form>"
-                                  "<form method=post action=/reset onsubmit=\"return confirm('Сбросить пороги и резерв к значениям "
-                                  "по умолчанию? Wi-Fi, бот и получатели сохранятся.')\">"
+                                  "<form method=post action=/reset onsubmit=\"return confirm('Сбросить к значениям по умолчанию?\\n\\n");
+    char cap[16] = "из BMS";
+    if (DEF_CAPACITY_AH) snprintf(cap, sizeof(cap), "%d Ач", DEF_CAPACITY_AH);
+    sendf(req, "• Батарея: %dS%dP, номинал ячейки %.2f В, ёмкость %s, мин. SOC %d %%\\n"
+               "• Пороги на ячейку: выключить %.2f В, включить %.2f В, аварийно включить %.2f В, минимум до %.2f В\\n",
+          DEF_CELLS, DEF_PARALLEL, DEF_CELL_NOMINAL_mV / 1000.0, cap,
+          DEF_MIN_SOC, DEF_CELL_OFF_mV / 1000.0, DEF_CELL_ON_mV / 1000.0, DEF_CELL_FORCE_ON_mV / 1000.0,
+          DEF_CELL_FORCE_OFF_mV / 1000.0);
+    sendf(req, "• Ночь: %d–%d ч, резерв %d ч, запас %d %%, нагрузка %d Вт\\n"
+               "• Сеть: пропала %.1f А, вернулась %.1f А, инверсия знака тока %s\\n\\n",
+          DEF_NIGHT_START_HOUR, DEF_NIGHT_END_HOUR, DEF_RESERVE_HOURS, DEF_RESERVE_HYST_PCT, DEF_LOAD_W,
+          DEF_GRID_LOST_A, DEF_GRID_BACK_A, DEF_CURRENT_SIGN < 0 ? "включена" : "выключена");
+    httpd_resp_sendstr_chunk(req, "Если батарея не 13S NMC, после сброса сразу введите её данные и пороги заново.\\n\\n"
+                                  "Название, Wi-Fi, бот, получатели и пароль страницы сохранятся.')\">"
                                   "<button class=sec>Сбросить пороги по умолчанию</button></form>");
 
     char ver[32];
@@ -497,6 +550,30 @@ static void result_page(httpd_req_t *req, bool ok, const char *msg)
     httpd_resp_sendstr_chunk(req, NULL);
 }
 
+// Порог «выключить» необычен для номинала: ничего не сохранено, спрашиваем подтверждение
+static void confirm_page(httpd_req_t *req, const settings_t *n, set_off_check_t why)
+{
+    draft_store(n);
+    const unsigned long id = s_draft_id;
+    page_head(req, "Проверьте порог заряда");
+    sendf(req, "<h1>⚠️ Проверьте порог заряда</h1><p>Настройки ещё не сохранены.</p><div class=st>"
+               "Выключить заряд: <b>%.3f В на ячейку</b><br>На весь пакет (%uS): <b>%.2f В</b><br>"
+               "Номинал ячейки: <b>%.3f В</b></div>",
+          n->cell_off_mv / 1000.0, n->cells, (double)n->cell_off_mv * n->cells / 1000.0, n->cell_nominal_mv / 1000.0);
+    httpd_resp_sendstr_chunk(req, why == SET_OFF_HIGH
+        ? "<p>Порог заметно выше номинала ячейки. Если это опечатка, батарея будет перезаряжаться.</p>"
+        : "<p>Порог ниже номинала ячейки. Если это опечатка, заряд может вообще не включаться.</p>");
+    httpd_resp_sendstr_chunk(req, "<p>Проверьте:</p><ul><li>нет ли опечатки в пороге «Выключить заряд»;</li>"
+                                  "<li>порог указан на одну ячейку, а не на весь пакет;</li>"
+                                  "<li>номинал и число ячеек (S) соответствуют вашей батарее.</li></ul>");
+    sendf(req, "<form method=get action=/><input type=hidden name=draft value=%lu>"
+               "<button>← Вернуться и исправить</button></form>"
+               "<form method=post action=/save><input type=hidden name=draft value=%lu>"
+               "<input type=hidden name=confirm value=1>"
+               "<button class=sec>Всё верно, сохранить и перезагрузить</button></form></body></html>", id, id);
+    httpd_resp_sendstr_chunk(req, NULL);
+}
+
 static int read_body(httpd_req_t *req, char *buf, size_t size)
 {
     if (req->content_len >= size) return -1;
@@ -508,6 +585,38 @@ static int read_body(httpd_req_t *req, char *buf, size_t size)
     }
     buf[got] = 0;
     return got;
+}
+
+// Поля формы поверх n. Пустые пароли и токен — оставить как есть.
+static void form_apply(const char *body, settings_t *n)
+{
+    char v[100];
+    float f;
+
+    if (form_get(body, "name", v, sizeof(v)) && v[0]) strlcpy(n->device_name, v, sizeof(n->device_name));
+    if (form_get(body, "ssid", v, sizeof(v))) strlcpy(n->wifi_ssid, v, sizeof(n->wifi_ssid));
+    if (form_get(body, "wpass", v, sizeof(v)) && v[0]) strlcpy(n->wifi_pass, v, sizeof(n->wifi_pass));
+    if (form_get(body, "token", v, sizeof(v)) && v[0]) strlcpy(n->tg_token, v, sizeof(n->tg_token));
+    if (form_get(body, "chats", v, sizeof(v))) settings_parse_chats(v, n->chat_ids);
+    if (form_get(body, "webpass", v, sizeof(v)) && v[0]) strlcpy(n->web_pass, v, sizeof(n->web_pass));
+
+    if (form_num(body, "cells", &f))  n->cells = (f >= 1 && f <= SET_MAX_CELLS) ? (uint8_t)f : 0;
+    if (form_num(body, "par", &f))    n->parallel = (f >= 1 && f <= SET_MAX_PARALLEL) ? (uint8_t)f : 0;
+    if (form_num(body, "cap", &f))    n->capacity_ah = f < 0 ? 0 : (uint16_t)f;
+    if (form_num(body, "minsoc", &f)) n->min_soc = f < 0 ? 0 : (uint8_t)f;
+    form_cell_mv(body, "cnom", &n->cell_nominal_mv);
+    form_cell_mv(body, "off", &n->cell_off_mv);
+    form_cell_mv(body, "on", &n->cell_on_mv);
+    form_cell_mv(body, "fon", &n->cell_force_on_mv);
+    form_cell_mv(body, "foff", &n->cell_force_off_mv);
+    if (form_num(body, "ns", &f))     n->night_start = (uint8_t)f;
+    if (form_num(body, "ne", &f))     n->night_end = (uint8_t)f;
+    if (form_num(body, "rh", &f))     n->reserve_h = f < 0 ? 0 : (uint8_t)f;
+    if (form_num(body, "rhyst", &f))  n->reserve_hyst_pct = f < 0 ? 0 : (uint8_t)f;
+    if (form_num(body, "dload", &f))  n->default_load_w = f < 0 ? 0 : (uint16_t)f;
+    if (form_num(body, "glost", &f))  n->grid_lost_a = f;
+    if (form_num(body, "gback", &f))  n->grid_back_a = f;
+    n->current_sign = form_get(body, "csign", v, sizeof(v)) ? -1 : 1;
 }
 
 static esp_err_t h_save(httpd_req_t *req)
@@ -522,33 +631,22 @@ static esp_err_t h_save(httpd_req_t *req)
     }
 
     settings_t n = *settings();
-    char v[100];
-    float f;
+    char v[16];
 
-    if (form_get(body, "name", v, sizeof(v)) && v[0]) strlcpy(n.device_name, v, sizeof(n.device_name));
-    if (form_get(body, "ssid", v, sizeof(v))) strlcpy(n.wifi_ssid, v, sizeof(n.wifi_ssid));
-    if (form_get(body, "wpass", v, sizeof(v)) && v[0]) strlcpy(n.wifi_pass, v, sizeof(n.wifi_pass));
-    if (form_get(body, "token", v, sizeof(v)) && v[0]) strlcpy(n.tg_token, v, sizeof(n.tg_token));
-    if (form_get(body, "chats", v, sizeof(v))) settings_parse_chats(v, n.chat_ids);
-    if (form_get(body, "webpass", v, sizeof(v)) && v[0]) strlcpy(n.web_pass, v, sizeof(n.web_pass));
+    // Форма продолжает черновик: незаполненные пароли и токен берём из него, а не из действующих настроек
+    bool confirmed = false;
+    if (form_get(body, "draft", v, sizeof(v))) {
+        const settings_t *draft = draft_find(v);
+        if (!draft) {
+            free(body);
+            result_page(req, false, "Введённые ранее значения устарели. Откройте страницу настроек и введите их снова");
+            return ESP_OK;
+        }
+        n = *draft;
+        confirmed = form_get(body, "confirm", v, sizeof(v)) && strcmp(v, "1") == 0;
+    }
+    if (!confirmed) form_apply(body, &n);   // подтверждают ровно то, что показано: другие поля не читаем
 
-    if (form_num(body, "cells", &f))  n.cells = (f >= 1 && f <= SET_MAX_CELLS) ? (uint8_t)f : 0;
-    if (form_num(body, "par", &f))    n.parallel = (f >= 1 && f <= SET_MAX_PARALLEL) ? (uint8_t)f : 0;
-    if (form_num(body, "cap", &f))    n.capacity_ah = f < 0 ? 0 : (uint16_t)f;
-    if (form_num(body, "minsoc", &f)) n.min_soc = f < 0 ? 0 : (uint8_t)f;
-    form_cell_mv(body, "cnom", &n.cell_nominal_mv);
-    form_cell_mv(body, "off", &n.cell_off_mv);
-    form_cell_mv(body, "on", &n.cell_on_mv);
-    form_cell_mv(body, "fon", &n.cell_force_on_mv);
-    form_cell_mv(body, "foff", &n.cell_force_off_mv);
-    if (form_num(body, "ns", &f))     n.night_start = (uint8_t)f;
-    if (form_num(body, "ne", &f))     n.night_end = (uint8_t)f;
-    if (form_num(body, "rh", &f))     n.reserve_h = f < 0 ? 0 : (uint8_t)f;
-    if (form_num(body, "rhyst", &f))  n.reserve_hyst_pct = f < 0 ? 0 : (uint8_t)f;
-    if (form_num(body, "dload", &f))  n.default_load_w = f < 0 ? 0 : (uint16_t)f;
-    if (form_num(body, "glost", &f))  n.grid_lost_a = f;
-    if (form_num(body, "gback", &f))  n.grid_back_a = f;
-    n.current_sign = form_get(body, "csign", v, sizeof(v)) ? -1 : 1;
     free(body);
 
     const char *err = settings_validate(&n);
@@ -556,10 +654,16 @@ static esp_err_t h_save(httpd_req_t *req)
         result_page(req, false, err);
         return ESP_OK;
     }
+    const set_off_check_t off = settings_check_off(&n);
+    if (off != SET_OFF_USUAL && !confirmed) {
+        confirm_page(req, &n, off);
+        return ESP_OK;
+    }
     if (settings_save(&n) != ESP_OK) {
         result_page(req, false, "Ошибка записи во флеш");
         return ESP_OK;
     }
+    s_draft_id = 0;
     ESP_LOGW(TAG, "настройки сохранены, перезагрузка");
     result_page(req, true, "Настройки сохранены");
     schedule_restart();

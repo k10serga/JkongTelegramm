@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <math.h>
 #include "config.h"
 
 // Хост-тесты задают значения сети через -include secrets_stub.h, тогда secrets.h не нужен
@@ -124,6 +125,8 @@ const char *settings_validate(const settings_t *s)
     if (s->night_start > 23 || s->night_end > 23)          return "Часы ночного тарифа: 0…23";
     if (s->reserve_h > 48)                                 return "Резерв: 0…48 часов";
     if (s->min_soc > 90)                                   return "Минимальный SOC: 0…90 %";
+    if (!isfinite(s->grid_lost_a))                         return "Ток «сеть пропала»: 0…100 А";
+    if (!isfinite(s->grid_back_a) || s->grid_back_a < 0)   return "Ток «сеть вернулась»: от 0 А";
     if (s->grid_back_a >= s->grid_lost_a)                  return "Ток «сеть вернулась» должен быть меньше тока «сеть пропала»";
     if (s->grid_lost_a <= 0 || s->grid_lost_a > 100)       return "Ток «сеть пропала»: 0…100 А";
     if (strlen(s->web_pass) < 8)                           return "Пароль веб-страницы — минимум 8 символов";
@@ -172,6 +175,18 @@ static void migrate_v1(const settings_v1_t *v1, settings_t *out)
     out->cell_nominal_mv = DEF_CELL_NOMINAL_mV;
 }
 
+// 1.x принимала отрицательный и нечисловой ток. С таким «сеть вернулась» сеть после отключения не определялась
+// до перезагрузки. Исправляем только эти поля: отказ settings_validate() сбросил бы и S, и пороги.
+static void repair_grid_currents(settings_t *s)
+{
+    if (!isfinite(s->grid_lost_a)) {
+        s->grid_lost_a = DEF_GRID_LOST_A;
+        s->grid_back_a = DEF_GRID_BACK_A;
+    } else if (!isfinite(s->grid_back_a) || s->grid_back_a < 0) {
+        s->grid_back_a = 0;
+    }
+}
+
 set_load_t settings_from_blob(const void *blob, size_t size, settings_t *out)
 {
     // memcpy вместо приведения указателя: блок может быть не выровнен
@@ -197,10 +212,18 @@ set_load_t settings_from_blob(const void *blob, size_t size, settings_t *out)
     TERMINATE(out->wifi_pass);
     TERMINATE(out->tg_token);
     TERMINATE(out->web_pass);
+    repair_grid_currents(out);
     return res;
 }
 
 float settings_nominal_v(const settings_t *s)
 {
     return s->cells * s->cell_nominal_mv / 1000.0f;
+}
+
+set_off_check_t settings_check_off(const settings_t *s)
+{
+    if (s->cell_off_mv < s->cell_nominal_mv)                 return SET_OFF_LOW;
+    if (s->cell_off_mv * 100u > s->cell_nominal_mv * 117u)   return SET_OFF_HIGH;
+    return SET_OFF_USUAL;
 }

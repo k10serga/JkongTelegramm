@@ -8,12 +8,13 @@
 set -euo pipefail
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-PY=$(command -v python || command -v python3) || { echo "Ошибка: нет python. Откройте окружение ESP-IDF (export.sh)." >&2; exit 1; }
 cd "$root/build" 2>/dev/null || { echo "Ошибка: нет каталога build/. Сначала idf.py build." >&2; exit 1; }
+rm -f release/jkong-*       # до проверок: при ошибке не должны остаться файлы прошлого релиза
+PY=$(command -v python || command -v python3) || { echo "Ошибка: нет python. Откройте окружение ESP-IDF (export.sh)." >&2; exit 1; }
 export PYTHONUTF8=1
 
 "$PY" - <<'PYEOF'
-import json, os, shutil, struct, subprocess, sys, zipfile
+import os, re, shutil, struct, subprocess, sys, zipfile
 
 NVS_START, NVS_END = 0x9000, 0xF000     # настройки 1.x и 2.x: Wi-Fi, токен бота, получатели, профиль
 SECTOR = 0x1000                         # флеш стирается секторами, поэтому конец файла округляем вверх
@@ -32,12 +33,8 @@ def read(path):
     with open(path, "rb") as f:
         return f.read()
 
-for need in ("project_description.json", "flash_args"):
-    if not os.path.isfile(need):
-        die(f"нет build/{need}. Сначала idf.py build.")
-
-with open("project_description.json", encoding="utf-8") as f:
-    ver = json.load(f)["project_version"]
+if not os.path.isfile("flash_args"):
+    die("нет build/flash_args. Сначала idf.py build.")
 
 files = {}
 with open("flash_args", encoding="utf-8") as f:
@@ -49,6 +46,19 @@ with open("flash_args", encoding="utf-8") as f:
 if set(files) != set(UPGRADE):
     die("адреса в flash_args не те, что ожидаются: " + ", ".join(hex(a) for a in sorted(files)))
 data = {addr: read(path) for addr, path in files.items()}
+
+# Версия — из самого образа (esp_app_desc_t сразу за заголовками образа и сегмента): сборка могла устареть
+APP_DESC = 0x20
+app_bin = data[0x20000]
+if app_bin[APP_DESC:APP_DESC + 4] != struct.pack("<I", 0xABCD5432):
+    die("в образе приложения нет описания с версией")
+ver = app_bin[APP_DESC + 16:APP_DESC + 48].split(b"\0")[0].decode("utf-8", "replace")
+with open("../CMakeLists.txt", encoding="utf-8") as f:
+    m = re.search(r'^\s*set\(PROJECT_VER\s+"([^"]+)"\)', f.read(), re.M)
+if not m:
+    die("в CMakeLists.txt не найдена PROJECT_VER")
+if ver != m[1]:
+    die(f"собрана версия {ver}, а в CMakeLists.txt {m[1]}. Выполните idf.py build.")
 
 # Главная проверка: ни один файл перехода не должен задеть настройки
 print(f"Файлы перехода с 1.x (NVS {NVS_START:#x}…{NVS_END:#x} не трогаем):")

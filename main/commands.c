@@ -143,6 +143,8 @@ static void cmd_cells(char *o, size_t n)
         return;
     }
     strappend(o, n, "📊 Ячейки, В (Δ %u мВ):\n", b->cell_max_mv - b->cell_min_mv);
+    if (batt_cells_truncated(b->cell_count, settings()->cells))
+        strappend(o, n, "Показаны %u из %u ячеек, Δ и ⬆⬇ — только по ним\n", b->cell_count, settings()->cells);
     const size_t len = strlen(o);
     batt_cells_text(b, o + len, n - len);
 }

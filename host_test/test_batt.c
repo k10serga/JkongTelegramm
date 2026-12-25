@@ -141,6 +141,27 @@ static void test_zero_cells_text(void)
     TEST_ASSERT_EQUAL_STRING("", buf);
 }
 
+static void test_cells_mismatch(void)
+{
+    TEST_ASSERT_FALSE(batt_cells_mismatch(13, 13));
+    TEST_ASSERT_FALSE(batt_cells_mismatch(0, 13));      // BMS не отдаёт ячейки
+    TEST_ASSERT_TRUE(batt_cells_mismatch(1, 13));
+    TEST_ASSERT_TRUE(batt_cells_mismatch(14, 13));
+    TEST_ASSERT_TRUE(batt_cells_mismatch(31, 32));
+    TEST_ASSERT_FALSE(batt_cells_mismatch(32, 40));     // 32 — предел разбора, у BMS может быть больше
+    TEST_ASSERT_FALSE(batt_cells_mismatch(32, 13));
+}
+
+static void test_cells_truncated(void)
+{
+    TEST_ASSERT_TRUE(batt_cells_truncated(32, 33));
+    TEST_ASSERT_TRUE(batt_cells_truncated(32, 64));
+    TEST_ASSERT_FALSE(batt_cells_truncated(32, 32));
+    TEST_ASSERT_FALSE(batt_cells_truncated(20, 40));    // показаны все 20, это расхождение, а не обрезка
+    TEST_ASSERT_FALSE(batt_cells_truncated(0, 40));
+    TEST_ASSERT_FALSE(batt_cells_truncated(13, 13));
+}
+
 static void test_alarm_names(void)
 {
     TEST_ASSERT_EQUAL_STRING("низкая ёмкость", batt_alarm_name(0));
@@ -159,5 +180,7 @@ void run_batt_tests(void)
     RUN_TEST(test_cells_text_truncates_small_buffer);
     RUN_TEST(test_cells_text_every_cap);
     RUN_TEST(test_zero_cells_text);
+    RUN_TEST(test_cells_mismatch);
+    RUN_TEST(test_cells_truncated);
     RUN_TEST(test_alarm_names);
 }
